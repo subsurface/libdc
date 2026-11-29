@@ -438,6 +438,10 @@ struct sample_data {
 
 	/* We gather up deco and cylinder pressure information */
 	int gasnr;
+
+	/* NDL and ceiling (in cm) of the current sample, or -1 if not present */
+	int ndl;
+	int ceiling;
 };
 
 static void sample_time(struct sample_data *info, unsigned short time_delta)
@@ -475,6 +479,7 @@ static void sample_ndl(struct sample_data *info, short ndl)
 {
 	dc_sample_value_t sample = {0};
 
+	info->ndl = ndl;
 	if (ndl < 0)
 		return;
 
@@ -495,19 +500,37 @@ static void sample_tts(struct sample_data *info, unsigned short tts)
 
 static void sample_ceiling(struct sample_data *info, unsigned short ceiling)
 {
-	if (ceiling != 0xffff) {
-		dc_sample_value_t sample = {0};
+	if (ceiling != 0xffff)
+		info->ceiling = ceiling;
+}
 
-		// We don't actually have a time for the
-		// deco stop, we just have a ceiling.
-		//
-		// We'll just say it's one minute.
-		sample.deco.type = DC_DECO_DECOSTOP;
-		sample.deco.time = ceiling ? 60 : 0;
-		sample.deco.depth = ceiling / 100.0;
-		sample.deco.tts = 0;    // Fixme? DC_SAMPLE_TTS?
-		if (info->callback) info->callback(DC_SAMPLE_DECO, &sample, info->userdata);
-	}
+/*
+ * Report the ceiling once the whole sample has been parsed.
+ *
+ * A zero ceiling only says that there is no deco obligation. When the
+ * sample also has a valid NDL, the NDL sample already says that, and a
+ * deco stop reported in addition makes applications treat the NDL as
+ * zero. Subsurface, for example, then shows an NDL of zero for every
+ * event between two samples.
+ */
+static void sample_deco_stop(struct sample_data *info)
+{
+	dc_sample_value_t sample = {0};
+
+	if (info->ceiling < 0)
+		return;
+	if (info->ceiling == 0 && info->ndl >= 0)
+		return;
+
+	// We don't actually have a time for the
+	// deco stop, we just have a ceiling.
+	//
+	// We'll just say it's one minute.
+	sample.deco.type = DC_DECO_DECOSTOP;
+	sample.deco.time = info->ceiling ? 60 : 0;
+	sample.deco.depth = info->ceiling / 100.0;
+	sample.deco.tts = 0;    // Fixme? DC_SAMPLE_TTS?
+	if (info->callback) info->callback(DC_SAMPLE_DECO, &sample, info->userdata);
 }
 
 static void sample_heading(struct sample_data *info, unsigned short heading)
@@ -971,6 +994,9 @@ static int traverse_samples(unsigned short type, const struct type_desc *desc, c
 	if (desc->size > len)
 		ERROR(eon->base.context, "Got %d bytes of data for '%s' that wants %d bytes", len, desc->desc, desc->size);
 
+	info->ndl = -1;
+	info->ceiling = -1;
+
 	for (i = 0; i < EON_MAX_GROUP; i++) {
 		unsigned int bytes = handle_sample_type(desc, info, desc->type[i], data);
 
@@ -984,6 +1010,8 @@ static int traverse_samples(unsigned short type, const struct type_desc *desc, c
 		len -= bytes;
 		used += bytes;
 	}
+
+	sample_deco_stop(info);
 
 	// Warn if there are left-over bytes for something we did use part of
 	if (used && len)
