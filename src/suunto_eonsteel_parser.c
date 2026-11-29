@@ -1015,7 +1015,7 @@ suunto_eonsteel_parser_get_field(dc_parser_t *parser, dc_field_type_t type, unsi
 	if (!(eon->cache.initialized & (1 << type)))
 		return DC_STATUS_UNSUPPORTED;
 
-	/* Fix up the cylinder info before using dc_field_get() */
+	/* Fix up the cylinder info after dc_field_get() has filled it in */
 	if (type == DC_FIELD_TANK) {
 		if (flags >= MAXGASES)
 			return DC_STATUS_UNSUPPORTED;
@@ -1023,22 +1023,23 @@ suunto_eonsteel_parser_get_field(dc_parser_t *parser, dc_field_type_t type, unsi
 		dc_tank_t *tank = (dc_tank_t *) value;
 
 		/*
+		 * dc_field_get() fills in the volume, gas mix, workpressure,
+		 * type and usage from the cache. Anything we change has to
+		 * come after it, or it gets overwritten.
+		 *
 		 * Sadly it seems that the EON Steel doesn't tell us whether
 		 * we get imperial or metric data - the only indication is
 		 * that metric is (at least so far) always whole liters
-		 */
-		tank->volume = eon->cache.tanksize[flags];
-		tank->gasmix = flags;
-
-		/*
+		 *
 		 * The pressure reported is NOT the pressure the user enters.
 		 *
 		 * So 3000psi turns into 206.700 bar instead of 206.843 bar;
 		 * We report it as we get it and let the application figure out
 		 * what to do with that
 		 */
-		tank->workpressure = eon->cache.tankworkingpressure[flags];
-		tank->type = eon->cache.tankinfo[flags];
+		dc_status_t rc = dc_field_get(&eon->cache, type, flags, value);
+		if (rc != DC_STATUS_SUCCESS)
+			return rc;
 
 		/*
 		 * See if we should call this imperial instead.
@@ -1050,7 +1051,7 @@ suunto_eonsteel_parser_get_field(dc_parser_t *parser, dc_field_type_t type, unsi
 			if (fabs(tank->volume - rint(tank->volume)) > 0.001)
 				tank->type += DC_TANKINFO_IMPERIAL - DC_TANKINFO_METRIC;
 		}
-		tank->usage = eon->cache.tankusage[flags];
+		return DC_STATUS_SUCCESS;
 	}
 
 	return dc_field_get(&eon->cache, type, flags, value);
@@ -1116,6 +1117,7 @@ static dc_status_t add_gas_type(suunto_eonsteel_parser_t *eon, const struct type
 		return DC_STATUS_SUCCESS;
 
 	eon->cache.GASMIX_COUNT = idx+1;
+	eon->cache.TANK_COUNT = idx+1;
 	name = lookup_enum(desc, type);
 	if (!name)
 		DEBUG(eon->base.context, "Unable to look up gas type %u in %s", type, desc->format);
