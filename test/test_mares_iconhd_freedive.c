@@ -1,6 +1,63 @@
 #include <stdio.h>
 
+#include <libdivecomputer/descriptor.h>
+#include <libdivecomputer/iterator.h>
+#include <libdivecomputer/parser.h>
+
 #include "mares_iconhd_freedive.h"
+
+// AI-generated (GPT-6 Sol): synthetic headers check average depth by mode.
+static int
+check_avgdepth (unsigned int model, unsigned int extra)
+{
+	unsigned char header[0xC0] = {1, 0};
+	dc_iterator_t *iterator = NULL;
+	dc_descriptor_t *descriptor = NULL;
+	dc_descriptor_t *item = NULL;
+	dc_parser_t *parser = NULL;
+	double depth = 0;
+	int failures = 0;
+
+	if (dc_descriptor_iterator (&iterator) != DC_STATUS_SUCCESS)
+		return 1;
+	while (dc_iterator_next (iterator, &item) == DC_STATUS_SUCCESS) {
+		if (dc_descriptor_get_type (item) == DC_FAMILY_MARES_ICONHD &&
+			dc_descriptor_get_model (item) == model) {
+			descriptor = item;
+			break;
+		}
+	}
+	dc_iterator_free (iterator);
+	if (descriptor == NULL)
+		return 1;
+
+	header[0x10] = extra ? 1 : 0; // Horizon format.
+	header[0x0C] = 5; // GENIUS_FREEDIVE; Horizon settings retain this offset.
+	header[0x24 + extra] = 123; // 12.3 m average depth in scuba mode.
+	if (dc_parser_new2 (&parser, NULL, descriptor, header, sizeof (header)) != DC_STATUS_SUCCESS) {
+		dc_descriptor_free (descriptor);
+		return 1;
+	}
+	if (dc_parser_get_field (parser, DC_FIELD_AVGDEPTH, 0, &depth) != DC_STATUS_UNSUPPORTED) {
+		fprintf (stderr, "FAIL: freedive average depth for model %u\n", model);
+		failures++;
+	}
+	dc_parser_destroy (parser);
+
+	header[0x0C] = 0; // GENIUS_AIR.
+	if (dc_parser_new2 (&parser, NULL, descriptor, header, sizeof (header)) != DC_STATUS_SUCCESS) {
+		dc_descriptor_free (descriptor);
+		return 1;
+	}
+	dc_descriptor_free (descriptor);
+	if (dc_parser_get_field (parser, DC_FIELD_AVGDEPTH, 0, &depth) != DC_STATUS_SUCCESS ||
+		depth != 12.3) {
+		fprintf (stderr, "FAIL: scuba average depth for model %u\n", model);
+		failures++;
+	}
+	dc_parser_destroy (parser);
+	return failures;
+}
 
 static int
 check (const char *name, int expected, unsigned int model, const unsigned char *header,
@@ -40,5 +97,7 @@ main (void)
 	header[0x0C] = 0x25;
 	header[0] = 2;
 	failures += check ("unknown header type", 0, SIRIUS, header, sizeof (header), 0x3028, 3, response, sizeof (response));
+	failures += check_avgdepth (0x1C, 0); // Genius.
+	failures += check_avgdepth (0x2C, 8); // Horizon.
 	return failures != 0;
 }

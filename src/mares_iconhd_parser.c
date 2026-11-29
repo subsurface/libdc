@@ -798,7 +798,8 @@ mares_iconhd_parser_get_field (dc_parser_t *abstract, dc_field_type_t type, unsi
 			*((double *) value) = array_uint16_le (p + parser->layout->maxdepth) / 10.0;
 			break;
 		case DC_FIELD_AVGDEPTH:
-			if (parser->layout->avgdepth == UNSUPPORTED)
+			if (parser->layout->avgdepth == UNSUPPORTED ||
+				(ISGENIUS(parser->model) && parser->mode == GENIUS_FREEDIVE))
 				return DC_STATUS_UNSUPPORTED;
 			*((double *) value) = array_uint16_le (p + parser->layout->avgdepth) / 10.0;
 			break;
