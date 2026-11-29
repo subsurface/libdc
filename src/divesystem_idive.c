@@ -145,7 +145,6 @@ static const divesystem_idive_signature_t signatures[] = {
 	{"dsh01", 50}, // IX3M GPS
 	{"dsh05", 50}, // iX5M
 	{"dsh06", 50}, // iX3M 2 / iX3M 2 GPS
-	{"dsh23", 50}, // iDive HD
 	{"dsh24", 50}, // iDive HD 3
 	{"dsh26", 50}, // iDive HD 2
 	{"dsh30", 50}, // IX3M Pro
