@@ -7,7 +7,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'microsoft/setup-msbuild@v3.0.0'
-        - 'msys2/setup-msys2@v2.33.0'
+        - 'msys2/setup-msys2@v2.34.0'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/verify-lockfile.yml':
@@ -28,8 +28,8 @@ dependencies:
         commit: 'sha1-30375c66a4eea26614e0d39710365f22f8b0af57'
         owner_id: 6154722
         repo_id: 237360465
-    'msys2/setup-msys2@v2.33.0':
-        ref: 'v2.33.0'
-        commit: 'sha1-ec48f7c5447b3140e2b088413ae3a55687bccb6e'
+    'msys2/setup-msys2@v2.34.0':
+        ref: 'v2.34.0'
+        commit: 'sha1-3c51bf698df1e37b2261f53cb67797b97761185c'
         owner_id: 6759993
         repo_id: 213203501
