@@ -143,7 +143,14 @@ static const divesystem_idive_commands_t ix3m_apos4 = {
 
 static const divesystem_idive_signature_t signatures[] = {
 	{"dsh01", 50}, // IX3M GPS
+	{"dsh05", 50}, // iX5M
+	{"dsh06", 50}, // iX3M 2 / iX3M 2 GPS
+	{"dsh24", 50}, // iDive HD 3
+	{"dsh26", 50}, // iDive HD 2
 	{"dsh30", 50}, // IX3M Pro
+	{"dsh35", 50}, // iX5M PRO
+	{"dsh36", 50}, // iX3M 2 PRO
+	{"dsh41", 50}, // iCastro
 	{"dsh20",  5}, // iDive Sport
 	{"dsh23",  5}, // iDive Color
 	{"acx",    5}, // WPT
@@ -475,6 +482,12 @@ divesystem_idive_device_foreach (dc_device_t *abstract, dc_dive_callback_t callb
 			commands = &ix3m_apos4;
 		}
 	}
+
+	DEBUG (abstract->context, "Device: firmware=%u.%u.%u/%u",
+		(devinfo.firmware / 10000000),
+		(devinfo.firmware / 100000) % 100,
+		(devinfo.firmware / 1000) % 100,
+		devinfo.firmware % 1000);
 
 	unsigned char cmd_range[] = {commands->range.cmd, 0x8D};
 	rc = divesystem_idive_transfer (device, cmd_range, sizeof(cmd_range), packet, commands->range.size, &errcode);
