@@ -269,19 +269,25 @@ desc_free (struct type_desc desc[], unsigned int count)
 static int record_type(suunto_eonsteel_parser_t *eon, unsigned short type, const char *name, int namelen)
 {
 	struct type_desc desc;
-	const char *next;
+	const char *next, *end;
+
+	// The text ends at its declared length, or before that at a NUL
+	// byte. Don't scan past it.
+	end = memchr(name, 0, namelen);
+	if (!end)
+		end = name + namelen;
 
 	memset(&desc, 0, sizeof(desc));
 	do {
 		int len;
 		char *p;
 
-		next = strchr(name, '\n');
+		next = memchr(name, '\n', end - name);
 		if (next) {
 			len = next - name;
 			next++;
 		} else {
-			len = strlen(name);
+			len = end - name;
 			if (!len)
 				break;
 		}
@@ -336,6 +342,15 @@ static int record_type(suunto_eonsteel_parser_t *eon, unsigned short type, const
 	return 0;
 }
 
+// The size of a debug hex dump from p: at most max bytes, and none past
+// the end of the data.
+static unsigned int dump_size(const unsigned char *p, const unsigned char *one_past_end, unsigned int max)
+{
+	size_t left = one_past_end - p;
+
+	return left < max ? (unsigned int) left : max;
+}
+
 static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p, int size, eon_data_cb_t callback, void *user)
 {
 	const unsigned char *name, *data, *end, *last, *one_past_end = p + size;
@@ -344,7 +359,7 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 
 	// First two bytes: zero and text length
 	if (p[0]) {
-		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "next", p, 8);
+		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "next", p, dump_size(p, one_past_end, 8));
 		ERROR(eon->base.context, "Bad dive entry (%02x)", p[0]);
 		return -1;
 	}
@@ -366,7 +381,7 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 	name += 2;
 
 	if (*name != '<') {
-		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "bad", p, 16);
+		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "bad", p, dump_size(p, one_past_end, 16));
 		return -1;
 	}
 
@@ -393,7 +408,7 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 		if (len == 0xff) {
 			if (one_past_end - end < 4)
 				goto truncated;
-			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "len-ff", end, 8);
+			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "len-ff", end, dump_size(end, one_past_end, 8));
 			len = array_uint32_le(end);
 			end += 4;
 		}
@@ -403,8 +418,8 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 			goto truncated;
 
 		if (type >= MAXTYPE || !eon->type_desc[type].desc) {
-			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "last", last, 16);
-			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "this", begin, 16);
+			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "last", last, dump_size(last, one_past_end, 16));
+			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "this", begin, dump_size(begin, one_past_end, 16));
 		} else {
 			rc = callback(type, eon->type_desc+type, end, len, user);
 			if (rc < 0)
