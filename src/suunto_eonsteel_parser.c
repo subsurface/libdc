@@ -1379,6 +1379,7 @@ static dc_status_t traverse_diving_fields(suunto_eonsteel_parser_t *eon,
 //   Duration (uint32)
 //   PauseDuration (uint32)
 //   SampleInterval (uint8)
+//   Ventilation.Avg (uint16,precision=6)
 static dc_status_t traverse_header_fields(suunto_eonsteel_parser_t *eon,
                                           const struct type_desc *desc,
                                           const unsigned char *data, int len)
@@ -1396,6 +1397,30 @@ static dc_status_t traverse_header_fields(suunto_eonsteel_parser_t *eon,
 	}
 	if (!strcmp(name, "DateTime"))
 		return dc_field_add_string(&eon->cache, "Dive ID", data);
+
+	/*
+	 * Average gas consumption as computed by the dive computer, from
+	 * the Tank POD pressure and the tank size set on the device. The
+	 * value is in m^3/s, scaled by 6000000 ("x/6000000"), which makes
+	 * the raw value l/min * 100. Dives without a Tank POD don't have
+	 * this field.
+	 */
+	if (!strcmp(name, "Ventilation.Avg")) {
+		unsigned int value, tenths;
+
+		if (len < 2)
+			return DC_STATUS_SUCCESS;
+
+		// Zero means nothing was measured, and 65535 is the nil
+		// value of the per-sample ventilation.
+		value = array_uint16_le(data);
+		if (value == 0 || value == 0xFFFF)
+			return DC_STATUS_SUCCESS;
+
+		tenths = (value + 5) / 10;
+		return dc_field_add_string_fmt(&eon->cache, "Average gas consumption [L/min]",
+			"%u.%u", tenths / 10, tenths % 10);
+	}
 
 	return DC_STATUS_SUCCESS;
 }
