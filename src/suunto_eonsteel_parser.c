@@ -352,11 +352,15 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 
 	name = p + 2;
 	if (textlen == 0xff) {
+		if (one_past_end - name < 4)
+			goto truncated;
 		textlen = array_uint32_le(name);
 		name += 4;
 	}
 
 	// Two bytes of 'type' followed by the name/descriptor, followed by the data
+	if (textlen < 3 || textlen > one_past_end - name)
+		goto truncated;
 	data = name + textlen;
 	id = array_uint16_le(name);
 	name += 2;
@@ -375,18 +379,28 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 		unsigned int type = *end++;
 		unsigned int len;
 		if (type == 0xff) {
+			if (one_past_end - end < 2)
+				goto truncated;
 			type = array_uint16_le(end);
 			end += 2;
 		}
+		if (end >= one_past_end)
+			goto truncated;
 		len = *end++;
 
 		// I've never actually seen this case yet..
 		// Just assuming from the other cases.
 		if (len == 0xff) {
+			if (one_past_end - end < 4)
+				goto truncated;
 			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "len-ff", end, 8);
 			len = array_uint32_le(end);
 			end += 4;
 		}
+
+		// The record must not extend past the end of the data
+		if (len > (size_t) (one_past_end - end))
+			goto truncated;
 
 		if (type >= MAXTYPE || !eon->type_desc[type].desc) {
 			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "last", last, 16);
@@ -402,6 +416,10 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 	}
 
 	return end - p;
+
+truncated:
+	ERROR(eon->base.context, "Truncated dive entry");
+	return -1;
 }
 
 static int traverse_data(suunto_eonsteel_parser_t *eon, eon_data_cb_t callback, void *user)

@@ -7,7 +7,9 @@
  * reports it as the string field "Average gas consumption [L/min]", with the
  * plain number rounded to 0.1 l/min as its value. Dives without a Tank POD
  * have neither the descriptor nor the value, and a value of 0 or 65535 is not
- * a valid average. In those cases there must be no such field.
+ * a valid average. In those cases there must be no such field. The same goes
+ * for a dive file that ends inside the Ventilation.Avg record: the parser
+ * must not decode the value from bytes past the end of the data.
  *
  * See https://github.com/subsurface/subsurface/issues/5195
  */
@@ -134,11 +136,12 @@ eoncore_descriptor (void)
 
 /*
  * Parse one dive and check the consumption field: expected is its value,
- * or NULL if there must be no such field. The "Dive ID" field must be
- * there in every case.
+ * or NULL if there must be no such field. A nonzero cut removes that many
+ * bytes from the end of the dive file, which ends with the Ventilation.Avg
+ * record. The "Dive ID" field must be there in every case.
  */
 static void
-check_dive (dc_descriptor_t *descriptor, const char *label, int tankpod, unsigned int ventilation, const char *expected)
+check_dive (dc_descriptor_t *descriptor, const char *label, int tankpod, unsigned int ventilation, unsigned int cut, const char *expected)
 {
 	char name[128];
 	blob_t blob;
@@ -148,6 +151,7 @@ check_dive (dc_descriptor_t *descriptor, const char *label, int tankpod, unsigne
 	int found = 0, diveid = 0;
 
 	build_dive (&blob, tankpod, ventilation);
+	blob.size -= cut;
 	snprintf (name, sizeof (name), "%s: create parser", label);
 	check (name, dc_parser_new2 (&parser, NULL, descriptor, blob.data, blob.size) == DC_STATUS_SUCCESS);
 	if (parser == NULL)
@@ -187,12 +191,20 @@ main (void)
 		return 1;
 	}
 
-	check_dive (descriptor, "16.6 l/min", 1, 1660, "16.6");
-	check_dive (descriptor, "rounded", 1, 1666, "16.7");
-	check_dive (descriptor, "below 1 l/min", 1, 85, "0.9");
-	check_dive (descriptor, "no Tank POD", 0, 0, NULL);
-	check_dive (descriptor, "zero", 1, 0, NULL);
-	check_dive (descriptor, "nil", 1, 0xFFFF, NULL);
+	check_dive (descriptor, "16.6 l/min", 1, 1660, 0, "16.6");
+	check_dive (descriptor, "rounded", 1, 1666, 0, "16.7");
+	check_dive (descriptor, "below 1 l/min", 1, 85, 0, "0.9");
+	check_dive (descriptor, "no Tank POD", 0, 0, 0, NULL);
+	check_dive (descriptor, "zero", 1, 0, 0, NULL);
+	check_dive (descriptor, "nil", 1, 0xFFFF, 0, NULL);
+
+	/*
+	 * Dive files that end inside the Ventilation.Avg record, which is the
+	 * type id, the length 2 and the two bytes of the value: one byte of the
+	 * value is missing, or the length and the value.
+	 */
+	check_dive (descriptor, "truncated value", 1, 1660, 1, NULL);
+	check_dive (descriptor, "truncated length", 1, 1660, 3, NULL);
 
 	dc_descriptor_free (descriptor);
 
