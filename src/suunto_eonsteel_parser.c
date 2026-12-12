@@ -879,120 +879,197 @@ static void sample_setpoint_automatic(struct sample_data *info, unsigned char va
 	DEBUG(info->eon->base.context, "sample_setpoint_automatic(%u)", value);
 }
 
-static unsigned int handle_sample_type(const struct type_desc *desc, struct sample_data *info, enum eon_sample type, const unsigned char *data)
+/*
+ * The size of each sample value that handle_sample_type() decodes, so
+ * that the caller can check it against the record first. Zero for a
+ * type it doesn't decode.
+ */
+static unsigned int sample_type_size(enum eon_sample type)
 {
 	switch (type) {
 	case ES_dtime:
-		sample_time(info, array_uint16_le(data));
-		return 2;
-
 	case ES_depth:
-		sample_depth(info, array_uint16_le(data));
-		return 2;
-
 	case ES_temp:
-		sample_temp(info, array_uint16_le(data));
-		return 2;
-
 	case ES_ndl:
-		sample_ndl(info, array_uint16_le(data));
-		return 2;
-
 	case ES_ceiling:
-		sample_ceiling(info, array_uint16_le(data));
-		return 2;
-
 	case ES_tts:
-		sample_tts(info, array_uint16_le(data));
-		return 2;
-
 	case ES_heading:
-		sample_heading(info, array_uint16_le(data));
-		return 2;
-
 	case ES_abspressure:
-		sample_abspressure(info, array_uint16_le(data));
-		return 2;
-
 	case ES_gastime:
-		sample_gastime(info, array_uint16_le(data));
-		return 2;
-
 	case ES_ventilation:
-		sample_ventilation(info, array_uint16_le(data));
+	case ES_pressure:
+	case ES_bookmark:
+	case ES_gasswitch:
+	case ES_insertgas:
+	case ES_removegas:
 		return 2;
 
 	case ES_gasnr:
-		sample_gasnr(info, *data);
-		return 1;
-
-	case ES_pressure:
-		sample_pressure(info, array_uint16_le(data));
-		return 2;
-
 	case ES_state:
-		sample_event_state_type(desc, info, data[0]);
-		return 1;
-
 	case ES_state_active:
-		sample_event_state_value(desc, info, data[0]);
-		return 1;
-
 	case ES_notify:
-		sample_event_notify_type(desc, info, data[0]);
-		return 1;
-
 	case ES_notify_active:
-		sample_event_notify_value(desc, info, data[0]);
-		return 1;
-
 	case ES_warning:
-		sample_event_warning_type(desc, info, data[0]);
-		return 1;
-
 	case ES_warning_active:
-		sample_event_warning_value(desc, info, data[0]);
-		return 1;
-
 	case ES_alarm:
-		sample_event_alarm_type(desc, info, data[0]);
-		return 1;
-
 	case ES_alarm_active:
-		sample_event_alarm_value(desc, info, data[0]);
-		return 1;
-
-	case ES_bookmark:
-		sample_bookmark_event(info, array_uint16_le(data));
-		return 2;
-
-	case ES_gasswitch:
-		sample_gas_switch_event(info, array_uint16_le(data));
-		return 2;
-
 	case ES_setpoint_type:
-		sample_setpoint_type(desc, info, data[0]);
+	case ES_setpoint_automatic:
 		return 1;
 
 	case ES_setpoint_po2:
-		sample_setpoint_po2(info, array_uint32_le(data));
 		return 4;
-
-	case ES_setpoint_automatic:	// bool
-		sample_setpoint_automatic(info, data[0]);
-		return 1;
-
-	case ES_insertgas:
-		sample_insert_gas_event(info, array_uint16_le(data));
-		return 2;
-
-	case ES_removegas:
-		sample_remove_gas_event(info, array_uint16_le(data));
-		return 2;
 
 	default:
 		return 0;
 	}
+}
+
+static void handle_sample_type(const struct type_desc *desc, struct sample_data *info, enum eon_sample type, const unsigned char *data)
+{
+	switch (type) {
+	case ES_dtime:
+		sample_time(info, array_uint16_le(data));
+		break;
+
+	case ES_depth:
+		sample_depth(info, array_uint16_le(data));
+		break;
+
+	case ES_temp:
+		sample_temp(info, array_uint16_le(data));
+		break;
+
+	case ES_ndl:
+		sample_ndl(info, array_uint16_le(data));
+		break;
+
+	case ES_ceiling:
+		sample_ceiling(info, array_uint16_le(data));
+		break;
+
+	case ES_tts:
+		sample_tts(info, array_uint16_le(data));
+		break;
+
+	case ES_heading:
+		sample_heading(info, array_uint16_le(data));
+		break;
+
+	case ES_abspressure:
+		sample_abspressure(info, array_uint16_le(data));
+		break;
+
+	case ES_gastime:
+		sample_gastime(info, array_uint16_le(data));
+		break;
+
+	case ES_ventilation:
+		sample_ventilation(info, array_uint16_le(data));
+		break;
+
+	case ES_gasnr:
+		sample_gasnr(info, *data);
+		break;
+
+	case ES_pressure:
+		sample_pressure(info, array_uint16_le(data));
+		break;
+
+	case ES_state:
+		sample_event_state_type(desc, info, data[0]);
+		break;
+
+	case ES_state_active:
+		sample_event_state_value(desc, info, data[0]);
+		break;
+
+	case ES_notify:
+		sample_event_notify_type(desc, info, data[0]);
+		break;
+
+	case ES_notify_active:
+		sample_event_notify_value(desc, info, data[0]);
+		break;
+
+	case ES_warning:
+		sample_event_warning_type(desc, info, data[0]);
+		break;
+
+	case ES_warning_active:
+		sample_event_warning_value(desc, info, data[0]);
+		break;
+
+	case ES_alarm:
+		sample_event_alarm_type(desc, info, data[0]);
+		break;
+
+	case ES_alarm_active:
+		sample_event_alarm_value(desc, info, data[0]);
+		break;
+
+	case ES_bookmark:
+		sample_bookmark_event(info, array_uint16_le(data));
+		break;
+
+	case ES_gasswitch:
+		sample_gas_switch_event(info, array_uint16_le(data));
+		break;
+
+	case ES_setpoint_type:
+		sample_setpoint_type(desc, info, data[0]);
+		break;
+
+	case ES_setpoint_po2:
+		sample_setpoint_po2(info, array_uint32_le(data));
+		break;
+
+	case ES_setpoint_automatic:	// bool
+		sample_setpoint_automatic(info, data[0]);
+		break;
+
+	case ES_insertgas:
+		sample_insert_gas_event(info, array_uint16_le(data));
+		break;
+
+	case ES_removegas:
+		sample_remove_gas_event(info, array_uint16_le(data));
+		break;
+
+	default:
+		break;
+	}
+}
+
+/*
+ * An event type comes in its own record, before the record with the
+ * value. If the type is not all in its record, forget the saved one, as
+ * for a type that is not in the enum, so that the value that follows is
+ * not reported under the previous type.
+ */
+static void forget_event_type(struct sample_data *info, enum eon_sample type)
+{
+	char **saved;
+
+	switch (type) {
+	case ES_state:
+		saved = &info->state_type;
+		break;
+	case ES_notify:
+		saved = &info->notify_type;
+		break;
+	case ES_warning:
+		saved = &info->warning_type;
+		break;
+	case ES_alarm:
+		saved = &info->alarm_type;
+		break;
+	default:
+		return;
+	}
+
+	free(*saved);
+	*saved = NULL;
 }
 
 static int traverse_samples(unsigned short type, const struct type_desc *desc, const unsigned char *data, unsigned int len, void *user)
@@ -1005,14 +1082,17 @@ static int traverse_samples(unsigned short type, const struct type_desc *desc, c
 		ERROR(eon->base.context, "Got %d bytes of data for '%s' that wants %d bytes", len, desc->desc, desc->size);
 
 	for (i = 0; i < EON_MAX_GROUP; i++) {
-		unsigned int bytes = handle_sample_type(desc, info, desc->type[i], data);
+		unsigned int bytes = sample_type_size(desc->type[i]);
 
 		if (!bytes)
 			break;
+		// Don't decode a value that is not all in the record
 		if (bytes > len) {
 			ERROR(eon->base.context, "Wanted %d bytes of data, only had %d bytes ('%s' idx %d)", bytes, len, desc->desc, i);
+			forget_event_type(info, desc->type[i]);
 			break;
 		}
+		handle_sample_type(desc, info, desc->type[i], data);
 		data += bytes;
 		len -= bytes;
 		used += bytes;
@@ -1570,14 +1650,20 @@ static int traverse_sample_fields(suunto_eonsteel_parser_t *eon, const struct ty
 	for (i = 0; i < EON_MAX_GROUP; i++) {
 		enum eon_sample type = desc->type[i];
 
+		// Both are 16-bit values: stop at one that is not all in the record
+		if (len < 2)
+			break;
+
 		switch (type) {
 		case ES_dtime:
 			add_time_field(eon, array_uint16_le(data));
 			data += 2;
+			len -= 2;
 			continue;
 		case ES_depth:
 			set_depth_field(eon, array_uint16_le(data));
 			data += 2;
+			len -= 2;
 			continue;
 		default:
 			break;

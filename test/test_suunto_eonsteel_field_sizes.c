@@ -3,14 +3,21 @@
  * Synthetic, malformed Suunto EON Steel/Core dive files: no device logs or
  * identifying data.
  *
- * Checks that the EON Steel parser decodes each header value only from the
- * bytes of its own record. Every fixed-size value gets a record that is one
- * byte shorter than its type, and every utf8 value a record without a NUL
- * byte. In one dive file the record is followed by another one with the
- * type id 'R' (0x52), so a decoder that reads past its record picks up
- * known bytes: it then reports a value where there must be none, or a
- * longer string. In a second dive file the record is the last one, where
- * only the sanitizer build catches a read past it.
+ * Checks that the EON Steel parser decodes each header and sample value
+ * only from the bytes of its own record. Every fixed-size value gets a
+ * record that is one byte shorter than its type, and every utf8 value a
+ * record without a NUL byte. The time and depth samples are decoded twice,
+ * for the dive time and maximum depth fields and for the samples, so both
+ * are checked. In one dive file the record is followed by another one
+ * with the type id 'R' (0x52), so a decoder that reads past its record
+ * picks up known bytes: it then reports a value where there must be none,
+ * or a longer string. In a second dive file the record is the last one,
+ * where only the sanitizer build catches a read past it.
+ *
+ * An event comes as a type record and a value record. An empty type
+ * record must not leave the previous type in place, nor take the type id
+ * of the value record after it as the type: the value then reports no
+ * event.
  *
  * See https://github.com/subsurface/libdc/pull/158
  */
@@ -28,6 +35,11 @@
 #define T_TANKSIZE 3	/* tank size, before a tank fill pressure */
 #define T_SETPOINT 4	/* setpoint sample, after a setpoint */
 #define T_OXYGEN   5	/* oxygen of the gas before an empty gas state */
+#define T_TIME     6	/* time sample */
+#define T_DEPTH    7	/* depth sample */
+#define T_GROUP    8	/* time and depth sample */
+#define T_EVTYPE   9	/* event type sample */
+#define T_EVVALUE  10	/* event value sample, after an event type */
 #define T_NEXT     'R'	/* the record after the one under test */
 
 #define STATE_DESC \
@@ -42,6 +54,13 @@
 #define SETPOINT_DESC \
 	"<PTH>sml.DeviceLog.Samples.Sample.Events.SetPoint.Type\n" \
 	"<FRM>enum:0=Low,1=High,2=Custom"
+#define TIME_DESC \
+	"<PTH>sml.DeviceLog.Samples+Sample.Time\n" \
+	"<FRM>duint16,precision=3"
+#define DEPTH_DESC \
+	"<PTH>sml.DeviceLog.Samples.Sample.Depth\n" \
+	"<FRM>uint16,precision=2,nillable=65535"
+#define GROUP_DESC "<GRP>6,7"
 #define NEXT_DESC \
 	"<PTH>sml.DeviceLog.Header.Activity\n" \
 	"<FRM>utf8"
@@ -108,6 +127,26 @@ static const header_case_t header_cases[] = {
 	{"Header.Ventilation.Avg", "uint16,precision=6", NULL, 1, STRING, "Average gas consumption [L/min]", NULL, 0},
 };
 
+/* A sample record that is one byte short of its last value. */
+typedef struct sample_case_t {
+	const char *label;
+	unsigned int type;	/* T_TIME, T_DEPTH or T_GROUP */
+	unsigned char value[3];
+	unsigned int size;
+	unsigned int times;	/* the number of time samples */
+	unsigned int divetime;	/* the dive time in seconds */
+} sample_case_t;
+
+static const sample_case_t sample_cases[] = {
+	/* 10 s, and one byte of the depth. */
+	{"time and depth", T_GROUP, {0x10, 0x27, 0x00}, 3, 1, 10},
+	{"time", T_TIME, {0x10}, 1, 0, 0},
+	{"depth", T_DEPTH, {0x00}, 1, 0, 0},
+};
+
+/* The four kinds of events, each with its own type. */
+static const char *const event_kinds[] = {"State", "Notify", "Warning", "Alarm"};
+
 typedef struct blob_t {
 	unsigned char data[1024];
 	unsigned int size;
@@ -118,6 +157,18 @@ typedef struct setpoints_t {
 	unsigned int count;
 	double value;
 } setpoints_t;
+
+/* The time and depth samples of one dive. */
+typedef struct profile_t {
+	unsigned int times;
+	unsigned int depths;
+} profile_t;
+
+/* The event samples of one dive, with the names of the first two. */
+typedef struct events_t {
+	unsigned int count;
+	char names[2][32];
+} events_t;
 
 static int failures = 0;
 
@@ -374,6 +425,150 @@ check_header_case (dc_descriptor_t *descriptor, const header_case_t *c, int last
 	check (name, dc_parser_destroy (parser) == DC_STATUS_SUCCESS);
 }
 
+/* Build the dive file of a sample case, like build_header_dive(). */
+static void
+build_sample_dive (blob_t *blob, const sample_case_t *c, int last)
+{
+	static const char next[] = "Diving";
+
+	put_head (blob);
+	put_descriptor (blob, T_TIME, TIME_DESC);
+	put_descriptor (blob, T_DEPTH, DEPTH_DESC);
+	put_descriptor (blob, T_GROUP, GROUP_DESC);
+	put_descriptor (blob, T_NEXT, NEXT_DESC);
+
+	put_record (blob, c->type, c->value, c->size);
+	if (!last)
+		put_record (blob, T_NEXT, next, sizeof (next));
+}
+
+static void
+profile_cb (dc_sample_type_t type, const dc_sample_value_t *value, void *userdata)
+{
+	profile_t *profile = (profile_t *) userdata;
+
+	(void) value;
+
+	if (type == DC_SAMPLE_TIME)
+		profile->times++;
+	if (type == DC_SAMPLE_DEPTH)
+		profile->depths++;
+}
+
+/*
+ * Parse the dive file of a sample case. The value cut short must not show
+ * up in the dive time and maximum depth fields, nor as a sample.
+ */
+static void
+check_sample_case (dc_descriptor_t *descriptor, const sample_case_t *c, int last)
+{
+	char label[160], name[320];
+	dc_parser_t *parser = NULL;
+	profile_t profile = {0, 0};
+	unsigned int divetime = 0;
+	double maxdepth = 0.0;
+	blob_t blob;
+
+	snprintf (label, sizeof (label), "%s sample, size %u%s", c->label, c->size, last ? ", last record" : "");
+	build_sample_dive (&blob, c, last);
+
+	snprintf (name, sizeof (name), "%s: create parser", label);
+	check (name, dc_parser_new2 (&parser, NULL, descriptor, blob.data, blob.size) == DC_STATUS_SUCCESS);
+	if (parser == NULL)
+		return;
+
+	dc_parser_get_field (parser, DC_FIELD_DIVETIME, 0, &divetime);
+	snprintf (name, sizeof (name), "%s: dive time %u s, expected %u s", label, divetime, c->divetime);
+	check (name, divetime == c->divetime);
+
+	snprintf (name, sizeof (name), "%s: maximum depth present, expected none", label);
+	check (name, dc_parser_get_field (parser, DC_FIELD_MAXDEPTH, 0, &maxdepth) == DC_STATUS_UNSUPPORTED);
+
+	dc_parser_samples_foreach (parser, profile_cb, &profile);
+	snprintf (name, sizeof (name), "%s: %u time samples, expected %u", label, profile.times, c->times);
+	check (name, profile.times == c->times);
+	snprintf (name, sizeof (name), "%s: %u depth samples, expected none", label, profile.depths);
+	check (name, profile.depths == 0);
+
+	snprintf (name, sizeof (name), "%s: destroy parser", label);
+	check (name, dc_parser_destroy (parser) == DC_STATUS_SUCCESS);
+}
+
+/*
+ * Build the dive file of an event case: an event with the type "First",
+ * an empty type record, and the value record of a second event unless the
+ * empty type record is to be the last one. The type id of the value
+ * record is in the enum as well, so that reading it as the type of the
+ * second event would show.
+ */
+static void
+build_event_dive (blob_t *blob, const char *kind, int last)
+{
+	static const unsigned char first = 3;
+	static const unsigned char begin = 1;
+	static const unsigned char end = 0;
+	char text[160];
+
+	put_head (blob);
+	snprintf (text, sizeof (text), "<PTH>sml.DeviceLog.Samples.Sample.Events+%s.Type\n<FRM>enum:3=First,%u=Read Past", kind, T_EVVALUE);
+	put_descriptor (blob, T_EVTYPE, text);
+	snprintf (text, sizeof (text), "<PTH>sml.DeviceLog.Samples.Sample.Events.%s.Active\n<FRM>bool", kind);
+	put_descriptor (blob, T_EVVALUE, text);
+
+	put_record (blob, T_EVTYPE, &first, 1);
+	put_record (blob, T_EVVALUE, &begin, 1);
+	put_record (blob, T_EVTYPE, &first, 0);
+	if (!last)
+		put_record (blob, T_EVVALUE, &end, 1);
+}
+
+static void
+event_cb (dc_sample_type_t type, const dc_sample_value_t *value, void *userdata)
+{
+	events_t *events = (events_t *) userdata;
+
+	if (type != DC_SAMPLE_EVENT || value->event.type != SAMPLE_EVENT_STRING)
+		return;
+
+	if (events->count < 2)
+		snprintf (events->names[events->count], sizeof (events->names[0]), "%s",
+			value->event.name ? value->event.name : "(no name)");
+	events->count++;
+}
+
+/*
+ * Parse the dive file of an event case. Only the first event must show
+ * up: the value after the empty type record has no type to report.
+ */
+static void
+check_event_case (dc_descriptor_t *descriptor, const char *kind, int last)
+{
+	char label[160], name[320];
+	dc_parser_t *parser = NULL;
+	events_t events;
+	blob_t blob;
+
+	memset (&events, 0, sizeof (events));
+	snprintf (label, sizeof (label), "%s event type, size 0%s", kind, last ? ", last record" : "");
+	build_event_dive (&blob, kind, last);
+
+	snprintf (name, sizeof (name), "%s: create parser", label);
+	check (name, dc_parser_new2 (&parser, NULL, descriptor, blob.data, blob.size) == DC_STATUS_SUCCESS);
+	if (parser == NULL)
+		return;
+
+	dc_parser_samples_foreach (parser, event_cb, &events);
+	snprintf (name, sizeof (name), "%s: first event \"%s\", expected \"First\"", label,
+		events.count ? events.names[0] : "(none)");
+	check (name, events.count >= 1 && strcmp (events.names[0], "First") == 0);
+	snprintf (name, sizeof (name), "%s: second event \"%s\", expected none", label,
+		events.count >= 2 ? events.names[1] : "(none)");
+	check (name, events.count <= 1);
+
+	snprintf (name, sizeof (name), "%s: destroy parser", label);
+	check (name, dc_parser_destroy (parser) == DC_STATUS_SUCCESS);
+}
+
 int
 main (void)
 {
@@ -389,6 +584,14 @@ main (void)
 	for (i = 0; i < sizeof (header_cases) / sizeof (header_cases[0]); i++) {
 		check_header_case (descriptor, &header_cases[i], 0);
 		check_header_case (descriptor, &header_cases[i], 1);
+	}
+	for (i = 0; i < sizeof (sample_cases) / sizeof (sample_cases[0]); i++) {
+		check_sample_case (descriptor, &sample_cases[i], 0);
+		check_sample_case (descriptor, &sample_cases[i], 1);
+	}
+	for (i = 0; i < sizeof (event_kinds) / sizeof (event_kinds[0]); i++) {
+		check_event_case (descriptor, event_kinds[i], 0);
+		check_event_case (descriptor, event_kinds[i], 1);
 	}
 
 	dc_descriptor_free (descriptor);
