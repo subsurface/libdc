@@ -1610,7 +1610,8 @@ traverse_data(struct garmin_parser_t *garmin)
 /* Don't use floating point printing, because of "," vs "." confusion */
 static void add_gps_string(garmin_parser_t *garmin, const char *desc, struct pos *pos)
 {
-	int lat = pos->lat, lon = pos->lon;
+	// long long, so that negating -180 degrees (INT_MIN) cannot overflow
+	long long lat = pos->lat, lon = pos->lon;
 
 	if (lat && lon) {
 		int latsign = 0, lonsign = 0;
@@ -1639,8 +1640,8 @@ static void add_gps_string(garmin_parser_t *garmin, const char *desc, struct pos
 		lonfrac = tmp >> 32;
 
 		dc_field_add_string_fmt(&garmin->cache, desc, "%s%d.%06d, %s%d.%06d",
-			latsign ? "-" : "", lat, latfrac,
-			lonsign ? "-" : "", lon, lonfrac);
+			latsign ? "-" : "", (int) lat, latfrac,
+			lonsign ? "-" : "", (int) lon, lonfrac);
 	}
 }
 
