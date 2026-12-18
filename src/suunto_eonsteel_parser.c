@@ -269,19 +269,25 @@ desc_free (struct type_desc desc[], unsigned int count)
 static int record_type(suunto_eonsteel_parser_t *eon, unsigned short type, const char *name, int namelen)
 {
 	struct type_desc desc;
-	const char *next;
+	const char *next, *end;
+
+	// The text ends at its declared length, or before that at a NUL
+	// byte. Don't scan past it.
+	end = memchr(name, 0, namelen);
+	if (!end)
+		end = name + namelen;
 
 	memset(&desc, 0, sizeof(desc));
 	do {
 		int len;
 		char *p;
 
-		next = strchr(name, '\n');
+		next = memchr(name, '\n', end - name);
 		if (next) {
 			len = next - name;
 			next++;
 		} else {
-			len = strlen(name);
+			len = end - name;
 			if (!len)
 				break;
 		}
@@ -336,6 +342,15 @@ static int record_type(suunto_eonsteel_parser_t *eon, unsigned short type, const
 	return 0;
 }
 
+// The size of a debug hex dump from p: at most max bytes, and none past
+// the end of the data.
+static unsigned int dump_size(const unsigned char *p, const unsigned char *one_past_end, unsigned int max)
+{
+	size_t left = one_past_end - p;
+
+	return left < max ? (unsigned int) left : max;
+}
+
 static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p, int size, eon_data_cb_t callback, void *user)
 {
 	const unsigned char *name, *data, *end, *last, *one_past_end = p + size;
@@ -344,7 +359,7 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 
 	// First two bytes: zero and text length
 	if (p[0]) {
-		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "next", p, 8);
+		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "next", p, dump_size(p, one_past_end, 8));
 		ERROR(eon->base.context, "Bad dive entry (%02x)", p[0]);
 		return -1;
 	}
@@ -352,17 +367,21 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 
 	name = p + 2;
 	if (textlen == 0xff) {
+		if (one_past_end - name < 4)
+			goto truncated;
 		textlen = array_uint32_le(name);
 		name += 4;
 	}
 
 	// Two bytes of 'type' followed by the name/descriptor, followed by the data
+	if (textlen < 3 || textlen > one_past_end - name)
+		goto truncated;
 	data = name + textlen;
 	id = array_uint16_le(name);
 	name += 2;
 
 	if (*name != '<') {
-		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "bad", p, 16);
+		HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "bad", p, dump_size(p, one_past_end, 16));
 		return -1;
 	}
 
@@ -375,22 +394,32 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 		unsigned int type = *end++;
 		unsigned int len;
 		if (type == 0xff) {
+			if (one_past_end - end < 2)
+				goto truncated;
 			type = array_uint16_le(end);
 			end += 2;
 		}
+		if (end >= one_past_end)
+			goto truncated;
 		len = *end++;
 
 		// I've never actually seen this case yet..
 		// Just assuming from the other cases.
 		if (len == 0xff) {
-			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "len-ff", end, 8);
+			if (one_past_end - end < 4)
+				goto truncated;
+			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "len-ff", end, dump_size(end, one_past_end, 8));
 			len = array_uint32_le(end);
 			end += 4;
 		}
 
+		// The record must not extend past the end of the data
+		if (len > (size_t) (one_past_end - end))
+			goto truncated;
+
 		if (type >= MAXTYPE || !eon->type_desc[type].desc) {
-			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "last", last, 16);
-			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "this", begin, 16);
+			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "last", last, dump_size(last, one_past_end, 16));
+			HEXDUMP(eon->base.context, DC_LOGLEVEL_DEBUG, "this", begin, dump_size(begin, one_past_end, 16));
 		} else {
 			rc = callback(type, eon->type_desc+type, end, len, user);
 			if (rc < 0)
@@ -402,6 +431,10 @@ static int traverse_entry(suunto_eonsteel_parser_t *eon, const unsigned char *p,
 	}
 
 	return end - p;
+
+truncated:
+	ERROR(eon->base.context, "Truncated dive entry");
+	return -1;
 }
 
 static int traverse_data(suunto_eonsteel_parser_t *eon, eon_data_cb_t callback, void *user)
@@ -1379,6 +1412,7 @@ static dc_status_t traverse_diving_fields(suunto_eonsteel_parser_t *eon,
 //   Duration (uint32)
 //   PauseDuration (uint32)
 //   SampleInterval (uint8)
+//   Ventilation.Avg (uint16,precision=6)
 static dc_status_t traverse_header_fields(suunto_eonsteel_parser_t *eon,
                                           const struct type_desc *desc,
                                           const unsigned char *data, int len)
@@ -1396,6 +1430,30 @@ static dc_status_t traverse_header_fields(suunto_eonsteel_parser_t *eon,
 	}
 	if (!strcmp(name, "DateTime"))
 		return dc_field_add_string(&eon->cache, "Dive ID", data);
+
+	/*
+	 * Average gas consumption as computed by the dive computer, from
+	 * the Tank POD pressure and the tank size set on the device. The
+	 * value is in m^3/s, scaled by 6000000 ("x/6000000"), which makes
+	 * the raw value l/min * 100. Dives without a Tank POD don't have
+	 * this field.
+	 */
+	if (!strcmp(name, "Ventilation.Avg")) {
+		unsigned int value, tenths;
+
+		if (len < 2)
+			return DC_STATUS_SUCCESS;
+
+		// Zero means nothing was measured, and 65535 is the nil
+		// value of the per-sample ventilation.
+		value = array_uint16_le(data);
+		if (value == 0 || value == 0xFFFF)
+			return DC_STATUS_SUCCESS;
+
+		tenths = (value + 5) / 10;
+		return dc_field_add_string_fmt(&eon->cache, "Average gas consumption [L/min]",
+			"%u.%u", tenths / 10, tenths % 10);
+	}
 
 	return DC_STATUS_SUCCESS;
 }
