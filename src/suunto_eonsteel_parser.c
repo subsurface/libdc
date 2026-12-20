@@ -879,120 +879,197 @@ static void sample_setpoint_automatic(struct sample_data *info, unsigned char va
 	DEBUG(info->eon->base.context, "sample_setpoint_automatic(%u)", value);
 }
 
-static unsigned int handle_sample_type(const struct type_desc *desc, struct sample_data *info, enum eon_sample type, const unsigned char *data)
+/*
+ * The size of each sample value that handle_sample_type() decodes, so
+ * that the caller can check it against the record first. Zero for a
+ * type it doesn't decode.
+ */
+static unsigned int sample_type_size(enum eon_sample type)
 {
 	switch (type) {
 	case ES_dtime:
-		sample_time(info, array_uint16_le(data));
-		return 2;
-
 	case ES_depth:
-		sample_depth(info, array_uint16_le(data));
-		return 2;
-
 	case ES_temp:
-		sample_temp(info, array_uint16_le(data));
-		return 2;
-
 	case ES_ndl:
-		sample_ndl(info, array_uint16_le(data));
-		return 2;
-
 	case ES_ceiling:
-		sample_ceiling(info, array_uint16_le(data));
-		return 2;
-
 	case ES_tts:
-		sample_tts(info, array_uint16_le(data));
-		return 2;
-
 	case ES_heading:
-		sample_heading(info, array_uint16_le(data));
-		return 2;
-
 	case ES_abspressure:
-		sample_abspressure(info, array_uint16_le(data));
-		return 2;
-
 	case ES_gastime:
-		sample_gastime(info, array_uint16_le(data));
-		return 2;
-
 	case ES_ventilation:
-		sample_ventilation(info, array_uint16_le(data));
+	case ES_pressure:
+	case ES_bookmark:
+	case ES_gasswitch:
+	case ES_insertgas:
+	case ES_removegas:
 		return 2;
 
 	case ES_gasnr:
-		sample_gasnr(info, *data);
-		return 1;
-
-	case ES_pressure:
-		sample_pressure(info, array_uint16_le(data));
-		return 2;
-
 	case ES_state:
-		sample_event_state_type(desc, info, data[0]);
-		return 1;
-
 	case ES_state_active:
-		sample_event_state_value(desc, info, data[0]);
-		return 1;
-
 	case ES_notify:
-		sample_event_notify_type(desc, info, data[0]);
-		return 1;
-
 	case ES_notify_active:
-		sample_event_notify_value(desc, info, data[0]);
-		return 1;
-
 	case ES_warning:
-		sample_event_warning_type(desc, info, data[0]);
-		return 1;
-
 	case ES_warning_active:
-		sample_event_warning_value(desc, info, data[0]);
-		return 1;
-
 	case ES_alarm:
-		sample_event_alarm_type(desc, info, data[0]);
-		return 1;
-
 	case ES_alarm_active:
-		sample_event_alarm_value(desc, info, data[0]);
-		return 1;
-
-	case ES_bookmark:
-		sample_bookmark_event(info, array_uint16_le(data));
-		return 2;
-
-	case ES_gasswitch:
-		sample_gas_switch_event(info, array_uint16_le(data));
-		return 2;
-
 	case ES_setpoint_type:
-		sample_setpoint_type(desc, info, data[0]);
+	case ES_setpoint_automatic:
 		return 1;
 
 	case ES_setpoint_po2:
-		sample_setpoint_po2(info, array_uint32_le(data));
 		return 4;
-
-	case ES_setpoint_automatic:	// bool
-		sample_setpoint_automatic(info, data[0]);
-		return 1;
-
-	case ES_insertgas:
-		sample_insert_gas_event(info, array_uint16_le(data));
-		return 2;
-
-	case ES_removegas:
-		sample_remove_gas_event(info, array_uint16_le(data));
-		return 2;
 
 	default:
 		return 0;
 	}
+}
+
+static void handle_sample_type(const struct type_desc *desc, struct sample_data *info, enum eon_sample type, const unsigned char *data)
+{
+	switch (type) {
+	case ES_dtime:
+		sample_time(info, array_uint16_le(data));
+		break;
+
+	case ES_depth:
+		sample_depth(info, array_uint16_le(data));
+		break;
+
+	case ES_temp:
+		sample_temp(info, array_uint16_le(data));
+		break;
+
+	case ES_ndl:
+		sample_ndl(info, array_uint16_le(data));
+		break;
+
+	case ES_ceiling:
+		sample_ceiling(info, array_uint16_le(data));
+		break;
+
+	case ES_tts:
+		sample_tts(info, array_uint16_le(data));
+		break;
+
+	case ES_heading:
+		sample_heading(info, array_uint16_le(data));
+		break;
+
+	case ES_abspressure:
+		sample_abspressure(info, array_uint16_le(data));
+		break;
+
+	case ES_gastime:
+		sample_gastime(info, array_uint16_le(data));
+		break;
+
+	case ES_ventilation:
+		sample_ventilation(info, array_uint16_le(data));
+		break;
+
+	case ES_gasnr:
+		sample_gasnr(info, *data);
+		break;
+
+	case ES_pressure:
+		sample_pressure(info, array_uint16_le(data));
+		break;
+
+	case ES_state:
+		sample_event_state_type(desc, info, data[0]);
+		break;
+
+	case ES_state_active:
+		sample_event_state_value(desc, info, data[0]);
+		break;
+
+	case ES_notify:
+		sample_event_notify_type(desc, info, data[0]);
+		break;
+
+	case ES_notify_active:
+		sample_event_notify_value(desc, info, data[0]);
+		break;
+
+	case ES_warning:
+		sample_event_warning_type(desc, info, data[0]);
+		break;
+
+	case ES_warning_active:
+		sample_event_warning_value(desc, info, data[0]);
+		break;
+
+	case ES_alarm:
+		sample_event_alarm_type(desc, info, data[0]);
+		break;
+
+	case ES_alarm_active:
+		sample_event_alarm_value(desc, info, data[0]);
+		break;
+
+	case ES_bookmark:
+		sample_bookmark_event(info, array_uint16_le(data));
+		break;
+
+	case ES_gasswitch:
+		sample_gas_switch_event(info, array_uint16_le(data));
+		break;
+
+	case ES_setpoint_type:
+		sample_setpoint_type(desc, info, data[0]);
+		break;
+
+	case ES_setpoint_po2:
+		sample_setpoint_po2(info, array_uint32_le(data));
+		break;
+
+	case ES_setpoint_automatic:	// bool
+		sample_setpoint_automatic(info, data[0]);
+		break;
+
+	case ES_insertgas:
+		sample_insert_gas_event(info, array_uint16_le(data));
+		break;
+
+	case ES_removegas:
+		sample_remove_gas_event(info, array_uint16_le(data));
+		break;
+
+	default:
+		break;
+	}
+}
+
+/*
+ * An event type comes in its own record, before the record with the
+ * value. If the type is not all in its record, forget the saved one, as
+ * for a type that is not in the enum, so that the value that follows is
+ * not reported under the previous type.
+ */
+static void forget_event_type(struct sample_data *info, enum eon_sample type)
+{
+	char **saved;
+
+	switch (type) {
+	case ES_state:
+		saved = &info->state_type;
+		break;
+	case ES_notify:
+		saved = &info->notify_type;
+		break;
+	case ES_warning:
+		saved = &info->warning_type;
+		break;
+	case ES_alarm:
+		saved = &info->alarm_type;
+		break;
+	default:
+		return;
+	}
+
+	free(*saved);
+	*saved = NULL;
 }
 
 static int traverse_samples(unsigned short type, const struct type_desc *desc, const unsigned char *data, unsigned int len, void *user)
@@ -1005,14 +1082,17 @@ static int traverse_samples(unsigned short type, const struct type_desc *desc, c
 		ERROR(eon->base.context, "Got %d bytes of data for '%s' that wants %d bytes", len, desc->desc, desc->size);
 
 	for (i = 0; i < EON_MAX_GROUP; i++) {
-		unsigned int bytes = handle_sample_type(desc, info, desc->type[i], data);
+		unsigned int bytes = sample_type_size(desc->type[i]);
 
 		if (!bytes)
 			break;
+		// Don't decode a value that is not all in the record
 		if (bytes > len) {
 			ERROR(eon->base.context, "Wanted %d bytes of data, only had %d bytes ('%s' idx %d)", bytes, len, desc->desc, i);
+			forget_event_type(info, desc->type[i]);
 			break;
 		}
+		handle_sample_type(desc, info, desc->type[i], data);
 		data += bytes;
 		len -= bytes;
 		used += bytes;
@@ -1139,7 +1219,10 @@ static void set_depth_field(suunto_eonsteel_parser_t *eon, unsigned short d)
 //
 // We may later turn the METRIC tank size into IMPERIAL if we
 // get a working pressure and non-integral size
-static dc_status_t add_gas_type(suunto_eonsteel_parser_t *eon, const struct type_desc *desc, unsigned char type)
+//
+// A negative type means the record has no value: the gas still gets
+// its slot, with an unknown type.
+static dc_status_t add_gas_type(suunto_eonsteel_parser_t *eon, const struct type_desc *desc, int type)
 {
 	int idx = eon->cache.GASMIX_COUNT;
 	dc_tankinfo_t tankinfo = DC_TANKINFO_METRIC;
@@ -1151,9 +1234,9 @@ static dc_status_t add_gas_type(suunto_eonsteel_parser_t *eon, const struct type
 
 	eon->cache.GASMIX_COUNT = idx+1;
 	eon->cache.TANK_COUNT = idx+1;
-	name = lookup_enum(desc, type);
+	name = type < 0 ? NULL : lookup_enum(desc, (unsigned char) type);
 	if (!name)
-		DEBUG(eon->base.context, "Unable to look up gas type %u in %s", type, desc->format);
+		DEBUG(eon->base.context, "Unable to look up gas type %d in %s", type, desc->format);
 	else if (!strcasecmp(name, "Diluent"))
 		usage = DC_USAGE_DILUENT;
 	else if (!strcasecmp(name, "Oxygen"))
@@ -1225,6 +1308,39 @@ static float get_le32_float(const unsigned char *src)
 	return u.result;
 }
 
+/*
+ * The header values below have the fixed size of their type. Decode a
+ * value only if its record holds all of it, and report a record that
+ * is too short.
+ */
+static int header_value_fits(suunto_eonsteel_parser_t *eon, const struct type_desc *desc, int len, int size)
+{
+	if (len >= size)
+		return 1;
+	ERROR(eon->base.context, "Got %d bytes of data for '%s' that wants %d bytes", len, desc->desc, size);
+	return 0;
+}
+
+/*
+ * A utf8 header value ends at the end of its record, or at a NUL byte
+ * before that: it need not be NUL-terminated.
+ */
+static dc_status_t add_string_field(suunto_eonsteel_parser_t *eon, const char *key, const unsigned char *data, int len)
+{
+	const unsigned char *nul = (const unsigned char *) memchr(data, 0, len);
+	size_t size = nul ? (size_t) (nul - data) : (size_t) len;
+	char *value = (char *) malloc(size + 1);
+	dc_status_t rc;
+
+	if (!value)
+		return DC_STATUS_NOMEMORY;
+	memcpy(value, data, size);
+	value[size] = 0;
+	rc = dc_field_add_string(&eon->cache, key, value);
+	free(value);
+	return rc;
+}
+
 // "Device" fields are all utf8:
 //   Info.BatteryAtEnd
 //   Info.BatteryAtStart
@@ -1239,15 +1355,15 @@ static dc_status_t traverse_device_fields(suunto_eonsteel_parser_t *eon,
 {
 	const char *name = desc->desc + strlen("sml.DeviceLog.Device.");
 	if (!strcmp(name, "SerialNumber"))
-		return dc_field_add_string(&eon->cache, "Serial", data);
+		return add_string_field(eon, "Serial", data, len);
 	if (!strcmp(name, "Info.HW"))
-		return dc_field_add_string(&eon->cache, "HW Version", data);
+		return add_string_field(eon, "HW Version", data, len);
 	if (!strcmp(name, "Info.SW"))
-		return dc_field_add_string(&eon->cache, STRING_KEY_FIRMWARE_VERSION, data);
+		return add_string_field(eon, STRING_KEY_FIRMWARE_VERSION, data, len);
 	if (!strcmp(name, "Info.BatteryAtStart"))
-		return dc_field_add_string(&eon->cache, "Battery at start", data);
+		return add_string_field(eon, "Battery at start", data, len);
 	if (!strcmp(name, "Info.BatteryAtEnd"))
-		return dc_field_add_string(&eon->cache, "Battery at end", data);
+		return add_string_field(eon, "Battery at end", data, len);
 	return DC_STATUS_SUCCESS;
 }
 
@@ -1270,31 +1386,49 @@ static dc_status_t traverse_gas_fields(suunto_eonsteel_parser_t *eon,
 {
 	const char *name = desc->desc + strlen("sml.DeviceLog.Header.Diving.Gases");
 
-	if (!strcmp(name, "+Gas.State"))
+	// The state starts a new gas. Without a value it still does, so
+	// that the values after it don't go to the previous gas.
+	if (!strcmp(name, "+Gas.State")) {
+		if (!header_value_fits(eon, desc, len, 1))
+			return add_gas_type(eon, desc, -1);
 		return add_gas_type(eon, desc, data[0]);
+	}
 
-	if (!strcmp(name, ".Gas.Oxygen"))
+	if (!strcmp(name, ".Gas.Oxygen")) {
+		if (!header_value_fits(eon, desc, len, 1))
+			return DC_STATUS_SUCCESS;
 		return add_gas_o2(eon, data[0]);
+	}
 
-	if (!strcmp(name, ".Gas.Helium"))
+	if (!strcmp(name, ".Gas.Helium")) {
+		if (!header_value_fits(eon, desc, len, 1))
+			return DC_STATUS_SUCCESS;
 		return add_gas_he(eon, data[0]);
+	}
 
 	if (!strcmp(name, ".Gas.TransmitterID"))
-		return dc_field_add_string(&eon->cache, "Transmitter ID", data);
+		return add_string_field(eon, "Transmitter ID", data, len);
 
-	if (!strcmp(name, ".Gas.TankSize"))
+	if (!strcmp(name, ".Gas.TankSize")) {
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
 		return add_gas_size(eon, get_le32_float(data));
+	}
 
-	if (!strcmp(name, ".Gas.TankFillPressure"))
+	if (!strcmp(name, ".Gas.TankFillPressure")) {
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
 		return add_gas_workpressure(eon, get_le32_float(data));
+	}
 
 	// There is a bug with older transmitters, where the transmitter
 	// battery charge returns zero. Rather than returning that bogus
 	// data, just don't return any battery charge information at all.
 	//
 	// Make sure to add all non-battery-charge field checks above this
-	// test, so that it doesn't trigger for anything else.
-	if (!data[0])
+	// test, so that it doesn't trigger for anything else. An empty
+	// record is skipped here as well.
+	if (len < 1 || !data[0])
 		return 0;
 
 	if (!strcmp(name, ".Gas.TransmitterStartBatteryCharge"))
@@ -1354,36 +1488,52 @@ static dc_status_t traverse_diving_fields(suunto_eonsteel_parser_t *eon,
 		return traverse_gas_fields(eon, desc, data, len);
 
 	if (!strcmp(name, "SurfacePressure")) {
-		unsigned int pressure = array_uint32_le(data); // in SI units - Pascal
+		unsigned int pressure;
+
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
+		pressure = array_uint32_le(data); // in SI units - Pascal
 		DC_ASSIGN_FIELD(eon->cache, ATMOSPHERIC, pressure / 100000.0); // bar
 		return DC_STATUS_SUCCESS;
 	}
 
 	if (!strcmp(name, "Algorithm"))
-		return dc_field_add_string(&eon->cache, "Deco algorithm", data);
+		return add_string_field(eon, "Deco algorithm", data, len);
 
 	if (!strcmp(name, "DiveMode")) {
-		if (!strncmp((const char *)data, "CCR", 3)) {
+		if (len >= 3 && !memcmp(data, "CCR", 3)) {
 			DC_ASSIGN_FIELD(eon->cache, DIVEMODE, DC_DIVEMODE_CCR);
 		}
-		return dc_field_add_string(&eon->cache, "Dive Mode", data);
+		return add_string_field(eon, "Dive Mode", data, len);
 	}
 
 	/* Signed byte of conservatism (-2 .. +2) */
 	if (!strcmp(name, "Conservatism")) {
-		int val = *(signed char *)data;
+		int val;
+
+		if (!header_value_fits(eon, desc, len, 1))
+			return DC_STATUS_SUCCESS;
+		val = *(signed char *)data;
 
 		return dc_field_add_string_fmt(&eon->cache, "Personal Adjustment", "P%d", val);
 	}
 
 	if (!strcmp(name, "LowSetPoint")) {
-		unsigned int pressure = array_uint32_le(data); // in SI units - Pascal
+		unsigned int pressure;
+
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
+		pressure = array_uint32_le(data); // in SI units - Pascal
 		eon->cache.lowsetpoint = pressure / 100000.0; // bar
 		return 0;
 	}
 
 	if (!strcmp(name, "HighSetPoint")) {
-		unsigned int pressure = array_uint32_le(data); // in SI units - Pascal
+		unsigned int pressure;
+
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
+		pressure = array_uint32_le(data); // in SI units - Pascal
 		eon->cache.highsetpoint = pressure / 100000.0; // bar
 		return 0;
 	}
@@ -1391,12 +1541,20 @@ static dc_status_t traverse_diving_fields(suunto_eonsteel_parser_t *eon,
 	// Time recoded in seconds.
 	// Let's just agree to ignore seconds
 	if (!strcmp(name, "DesaturationTime")) {
-		unsigned int time = array_uint32_le(data) / 60;
+		unsigned int time;
+
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
+		time = array_uint32_le(data) / 60;
 		return dc_field_add_string_fmt(&eon->cache, "Desaturation Time", "%d:%02d", time / 60, time % 60);
 	}
 
 	if (!strcmp(name, "SurfaceTime")) {
-		unsigned int time = array_uint32_le(data) / 60;
+		unsigned int time;
+
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
+		time = array_uint32_le(data) / 60;
 		return dc_field_add_string_fmt(&eon->cache, "Surface Time", "%d:%02d", time / 60, time % 60);
 	}
 
@@ -1423,13 +1581,17 @@ static dc_status_t traverse_header_fields(suunto_eonsteel_parser_t *eon,
 		return traverse_diving_fields(eon, desc, data, len);
 
 	if (!strcmp(name, "Depth.Max")) {
-		double d = get_le32_float(data);
+		double d;
+
+		if (!header_value_fits(eon, desc, len, 4))
+			return DC_STATUS_SUCCESS;
+		d = get_le32_float(data);
 		if (d > eon->cache.MAXDEPTH)
 			DC_ASSIGN_FIELD(eon->cache, MAXDEPTH, d);
 		return DC_STATUS_SUCCESS;
 	}
 	if (!strcmp(name, "DateTime"))
-		return dc_field_add_string(&eon->cache, "Dive ID", data);
+		return add_string_field(eon, "Dive ID", data, len);
 
 	/*
 	 * Average gas consumption as computed by the dive computer, from
@@ -1441,7 +1603,7 @@ static dc_status_t traverse_header_fields(suunto_eonsteel_parser_t *eon,
 	if (!strcmp(name, "Ventilation.Avg")) {
 		unsigned int value, tenths;
 
-		if (len < 2)
+		if (!header_value_fits(eon, desc, len, 2))
 			return DC_STATUS_SUCCESS;
 
 		// Zero means nothing was measured, and 65535 is the nil
@@ -1488,14 +1650,20 @@ static int traverse_sample_fields(suunto_eonsteel_parser_t *eon, const struct ty
 	for (i = 0; i < EON_MAX_GROUP; i++) {
 		enum eon_sample type = desc->type[i];
 
+		// Both are 16-bit values: stop at one that is not all in the record
+		if (len < 2)
+			break;
+
 		switch (type) {
 		case ES_dtime:
 			add_time_field(eon, array_uint16_le(data));
 			data += 2;
+			len -= 2;
 			continue;
 		case ES_depth:
 			set_depth_field(eon, array_uint16_le(data));
 			data += 2;
+			len -= 2;
 			continue;
 		default:
 			break;
