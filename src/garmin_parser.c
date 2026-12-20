@@ -484,6 +484,12 @@ struct field_desc {
 	static const struct field_desc name##_field_##type = { #name, parse_##name##_##type }; \
 	static void parse_##name(struct garmin_parser_t *garmin, type data)
 
+// Keep the absolute timestamp even when it does not belong to the profile.
+DECLARE_FIELD(ANY, metadata_timestamp, UINT32)
+{
+	garmin->record_data.timestamp = data;
+}
+
 // All msg formats can have a timestamp
 // Garmin timestamps are in seconds since 00:00 Dec 31 1989 UTC
 // Convert to "standard epoch time" by adding 631065600.
@@ -1237,6 +1243,12 @@ static const struct {
 	SET_MESG(323, TANK_SUMMARY),
 };
 
+static int is_metadata_timestamp(const struct msg_desc *desc)
+{
+	// These messages describe the device or activity, not a point in the dive.
+	return desc == &DEVICE_INFO_msg_desc || desc == &ACTIVITY_msg_desc;
+}
+
 #define MSG_NAME_LEN 16
 static const struct msg_desc *lookup_msg_desc(unsigned short msg, int local, const char **namep)
 {
@@ -1383,7 +1395,8 @@ static int traverse_regular(struct garmin_parser_t *garmin,
 			field_desc = &ANY_part_index_field_UINT32;
 			break;
 		case 253:
-			field_desc = &ANY_timestamp_field_UINT32;
+			field_desc = is_metadata_timestamp(msg_desc) ?
+				&ANY_metadata_timestamp_field_UINT32 : &ANY_timestamp_field_UINT32;
 			break;
 		case 254:
 			field_desc = &ANY_message_index_field_UINT16;
@@ -1568,8 +1581,10 @@ traverse_data(struct garmin_parser_t *garmin)
 		if (record & 0x80) {		// Compressed record?
 			unsigned int newtime;
 			unsigned char type;
+			const struct msg_desc *msg_desc;
 
 			type = (record >> 5) & 3;
+			msg_desc = garmin->type_desc[type].msg_desc;
 			newtime = (record & 0x1f) | (time & ~0x1f);
 			if (newtime < time)
 				newtime += 0x20;
@@ -1579,8 +1594,10 @@ traverse_data(struct garmin_parser_t *garmin)
 			// with that added relative timestamp
 			DEBUG(garmin->base.context, "Compressed record for type %d", type);
 
-			if (!(garmin->type_desc + type)->msg_desc->maxfield)
+			if (!msg_desc || !msg_desc->maxfield)
 				DEBUG(garmin->base.context, "Ignoring timestamp field for undefined message.");
+			else if (is_metadata_timestamp(msg_desc))
+				parse_ANY_metadata_timestamp(garmin, time);
 			else
 				parse_ANY_timestamp(garmin, time);
 
